@@ -1,0 +1,126 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: nexus-api-gateway
+
+  # ---------------------------------------------------------------------------
+  # Redis
+  # ---------------------------------------------------------------------------
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000
+
+  # ---------------------------------------------------------------------------
+  # Spring Cloud Gateway — additional YAML-level route tweaks
+  # Programmatic routes are defined in GatewayConfig.java
+  # ---------------------------------------------------------------------------
+  cloud:
+    gateway:
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: "*"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            exposedHeaders:
+              - X-RateLimit-Limit
+              - X-RateLimit-Remaining
+              - X-RateLimit-Reset
+              - Retry-After
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 10s
+      default-filters:
+        - name: Retry
+          args:
+            retries: 2
+            statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+            methods: GET,HEAD
+            backoff:
+              firstBackoff: 100ms
+              maxBackoff: 500ms
+              factor: 2
+              basedOnPreviousValue: false
+
+# ---------------------------------------------------------------------------
+# Rate limiting
+# ---------------------------------------------------------------------------
+rate-limit:
+  default-limit: 100
+  default-window-seconds: 60
+  key-strategy: USER_ID   # USER_ID | IP | API_KEY
+  routes:
+    auth-route:
+      limit: 10
+      window-seconds: 60
+    user-route:
+      limit: 60
+      window-seconds: 60
+    order-route:
+      limit: 30
+      window-seconds: 60
+    data-route:
+      limit: 120
+      window-seconds: 60
+    public-route:
+      limit: 200
+      window-seconds: 60
+
+# ---------------------------------------------------------------------------
+# Gateway internals
+# ---------------------------------------------------------------------------
+gateway:
+  backend:
+    uri: ${BACKEND_URI:http://localhost:8081}
+  jwt:
+    secret: ${JWT_SECRET:change-me-in-production-must-be-at-least-32-chars}
+
+# ---------------------------------------------------------------------------
+# Actuator
+# ---------------------------------------------------------------------------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,gateway,env
+  endpoint:
+    health:
+      show-details: always
+    gateway:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: Nexus API Rate Limiter Gateway
+    version: 1.0.0
+    description: Spring Cloud Gateway with Redis-backed sliding-window rate limiting
+
+# ---------------------------------------------------------------------------
+# Logging
+# ---------------------------------------------------------------------------
+logging:
+  level:
+    com.nexus.gateway: INFO
+    org.springframework.cloud.gateway: WARN
+    io.lettuce.core: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"
+# retry config applied via GatewayConfig
