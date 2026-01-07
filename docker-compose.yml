@@ -1,0 +1,110 @@
+version: "3.9"
+
+# =============================================================================
+# Nexus API Rate Limiter Gateway — Docker Compose
+#
+# Services:
+#   redis           – Redis 7 (rate-limit counter store)
+#   backend         – Downstream sample service  (port 8081)
+#   gateway         – Spring Cloud Gateway       (port 8080)
+#
+# Usage:
+#   docker compose up --build          # build images and start all services
+#   docker compose up -d               # start in detached mode
+#   docker compose logs -f gateway     # tail gateway logs
+#   docker compose down -v             # stop and remove volumes
+# =============================================================================
+
+services:
+
+  # ---------------------------------------------------------------------------
+  # Redis
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7.2-alpine
+    container_name: nexus-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: >
+      redis-server
+      --save 60 1
+      --loglevel warning
+      --maxmemory 128mb
+      --maxmemory-policy allkeys-lru
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nexus-net
+
+  # ---------------------------------------------------------------------------
+  # Backend service
+  # ---------------------------------------------------------------------------
+  backend:
+    build:
+      context: ./backend-service
+      dockerfile: Dockerfile
+    container_name: nexus-backend
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - nexus-net
+
+  # ---------------------------------------------------------------------------
+  # Gateway service
+  # ---------------------------------------------------------------------------
+  gateway:
+    build:
+      context: ./gateway-service
+      dockerfile: Dockerfile
+    container_name: nexus-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ""
+      BACKEND_URI: http://backend:8081
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-must-be-32-chars}
+      SPRING_PROFILES_ACTIVE: docker
+    depends_on:
+      redis:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - nexus-net
+
+# =============================================================================
+# Volumes & Networks
+# =============================================================================
+
+volumes:
+  redis-data:
+    driver: local
+
+networks:
+  nexus-net:
+    driver: bridge
+# maxmemory and eviction policy configured above
