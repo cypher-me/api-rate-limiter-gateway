@@ -52,3 +52,4 @@ else
     return {0, 0, ttl}
 end
 # window guard
+# ttl guard
